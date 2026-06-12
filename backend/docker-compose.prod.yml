@@ -1,0 +1,42 @@
+# Production override for the MARTINS VPS. Use with the base file:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml ...
+# `!override` REPLACES the base list instead of concatenating it — without it,
+# Compose would keep the base public host ports (8000, 27017, 9000/9001) and the
+# dev source mount. API is localhost-only behind Nginx; data services are
+# network-internal. Worker is profile-gated (start it with --profile worker).
+name: receipt-backend
+
+services:
+  api:
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
+    environment:
+      APP_ENV: prod
+      MONGO_URI: mongodb://mongo:27017/?replicaSet=rs0
+      S3_ENDPOINT: http://minio:9000
+    ports: !override
+      - "127.0.0.1:${API_PORT}:8000"
+    volumes: !override []
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command: python -m app.workers.runner
+    env_file: .env
+    environment:
+      APP_ENV: prod
+      MONGO_URI: mongodb://mongo:27017/?replicaSet=rs0
+      S3_ENDPOINT: http://minio:9000
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    profiles: ["worker"]
+
+  mongo:
+    ports: !override []
+
+  minio:
+    ports: !override
+      - "127.0.0.1:${MINIO_PORT}:9000"
